@@ -1,0 +1,10 @@
+import legacy from './legacy.mjs';
+import {GoogleGenAI} from '@google/genai';
+export default {async fetch(req,env){const u=new URL(req.url);if(!u.pathname.startsWith('/api/'))return env.ASSETS.fetch(req);
+const result=(body,status)=>Response.json(body,{status,headers:{'Cache-Control':'no-store'}});
+if(req.method!=='POST'||req.headers.get('Origin')!==u.origin||req.headers.get('X-Adult-Consent')!=='yes')return result({error:'이용 안내를 확인해 주세요.'},403);
+if(req.cf?.country!=='KR')return result({error:'현재 한국에서만 대화할 수 있습니다.'},403);
+if(!(await env.LIMIT.limit({key:req.headers.get('CF-Connecting-IP')||'unknown'})).success)return result({error:'요청이 많습니다. 잠시 후 다시 시도해 주세요.'},429);
+if(u.pathname==='/api/chat')return legacy.fetch(req,env);if(u.pathname!=='/api/live')return result({error:'없는 주소입니다.'},404);
+if(!env.GEMINI_API_KEY)return result({error:'운영자의 Gemini API 키가 필요합니다.'},503);
+const model=env.LIVE_MODEL||'gemini-3.1-flash-live-preview';try{const ai=new GoogleGenAI({apiKey:env.GEMINI_API_KEY,httpOptions:{apiVersion:'v1beta'}});const token=await ai.authTokens.create({config:{uses:1,newSessionExpireTime:new Date(Date.now()+60000).toISOString(),expireTime:new Date(Date.now()+300000).toISOString(),liveConnectConstraints:{model,config:{responseModalities:['AUDIO']}}}});return result({token:token.name,model},200)}catch(e){return result({error:e.status===429?'Gemini 한도에 도달했습니다.':'실시간 연결을 준비하지 못했습니다. 운영자가 모델과 키 권한을 확인해 주세요.'},e.status===429?429:503)}}};
