@@ -3,6 +3,7 @@ let mode='idle',auto=false,rec=null,restart,commit,epoch=0,controller,history=[]
 let agreed=false,sheetReady=false,actionUntil=0,actionPulse=0;
 let vowelType='A';
 
+// 시트 레퍼런스(sejong-sheet.jpg) 컷 좌표
 const SHEET_POSES={
   '기쁨':{sx:.08,sy:.22,sw:.08,sh:.12},
   '슬픔':{sx:.08,sy:.35,sw:.08,sh:.12},
@@ -261,48 +262,50 @@ function draw(t){
       let persp=1 - yawNorm*nx*0.14;
       let dx=512 + (sx-512)*persp + yawNorm*18*(1 - nx*nx*0.55);
       let dw=4.1*persp;
-      ctx.drawImage(img,sx*W,140*H,4.1*W,640*H,dx,140,dw,640);
+      ctx.drawImage(img,sx*W,280*H,4.1*W,540*H,dx,280,dw,540);
     }
   }
 
+  // 세종대왕 광대·턱선 근육 움직임 보정 (1024x1024 기준)
   let exprAmp=expressive?1:.65;
   let cheekLift=(joy?-4.6:wow?-3.0:soft?2.0:sry?2.5:0)*exprAmp;
   let cheekPullX=(joy?2.4:wow?-1.2:soft?-0.8:0)*exprAmp;
-  let jawShiftY=(joy?-2.0:wow?3.8:soft?1.6:sry?2.4:0)*exprAmp;
+  let jawShiftY=(joy?-1.8:wow?3.4:soft?1.4:sry?2.2:0)*exprAmp;
   for(let side of [-1,1]){
-    let cx=512+side*116;
-    for(let mx=cx-52;mx<cx+52;mx+=4){
-      let mw=Math.cos((mx-cx)/52*Math.PI/2)**2;
+    let cx=512+side*96;
+    for(let mx=cx-44;mx<cx+44;mx+=4){
+      let mw=Math.cos((mx-cx)/44*Math.PI/2)**2;
       let pulse=0.75+0.25*Math.sin(t/520+side);
       let mdy=cheekLift*mw*pulse;
       let mdx=side*cheekPullX*mw*pulse;
       if(Math.abs(mdy)>0.15||Math.abs(mdx)>0.15){
-        ctx.drawImage(img,mx*W,448*H,4.3*W,108*H,mx+yawNorm*11+mdx,448+mdy,4.3,108);
+        ctx.drawImage(img,mx*W,475*H,4.3*W,85*H,mx+yawNorm*11+mdx,475+mdy,4.3,85);
       }
     }
   }
   if(Math.abs(jawShiftY)>0.2){
-    for(let jx=436;jx<588;jx+=4){
-      let jw=Math.cos((jx-512)/76*Math.PI/2)**2;
+    for(let jx=448;jx<576;jx+=4){
+      let jw=Math.cos((jx-512)/64*Math.PI/2)**2;
       let jdy=jawShiftY*jw;
-      ctx.drawImage(img,jx*W,605*H,4.3*W,125*H,jx+yawNorm*10,605+jdy,4.3,125);
+      ctx.drawImage(img,jx*W,582*H,4.3*W,115*H,jx+yawNorm*10,582+jdy,4.3,115);
     }
   }
 
-  let mouthLift=(joy?-4.2:wow?3.2:soft?1.4:0);
-  let smileBoost=joy?(1.2+Math.max(0,Math.sin(t/450))*.16):wow?1.32:soft?.92:1.0;
-  for(let x=474;x<550;x+=2){
-    let d=(x-512)/38,k=Math.max(0,1-d*d);
-    let seam=575+1.8*Math.cos(d*2.5)+mouthLift*k;
-    let heightMult=((vowelType==='A')?1.08:(vowelType==='IE')?.58:(vowelType==='O')?.95:.75)*smileBoost;
-    let widthMult=(joy?1.14:wow?.92:(vowelType==='IE')?1.06:(vowelType==='U'||vowelType==='O')?.86:1.0);
-    let openH=level*15.5*k*heightMult+(wow&&expressive?3.2*k:0);
-    let up=seam-openH*0.38-(joy?2.8:wow?2.2:0)*k;
-    let down=seam+openH*0.68+(joy?1.6:wow?2.4:0)*k;
-    let dx=512+(x-512)*widthMult-round*1.5*d*k+yawNorm*14;
+  // 세종대왕 입술 중심선(seam: 556, 가로 476~548, 세로 545~578) 립싱크 좌표 반영
+  let mouthLift=(joy?-3.6:wow?2.8:soft?1.2:0);
+  let smileBoost=joy?(1.18+Math.max(0,Math.sin(t/450))*.15):wow?1.28:soft?.92:1.0;
+  for(let x=476;x<548;x+=2){
+    let d=(x-512)/36,k=Math.max(0,1-d*d);
+    let seam=556+1.5*Math.cos(d*2.5)+mouthLift*k;
+    let heightMult=((vowelType==='A')?1.06:(vowelType==='IE')?.56:(vowelType==='O')?.94:.74)*smileBoost;
+    let widthMult=(joy?1.12:wow?.92:(vowelType==='IE')?1.05:(vowelType==='U'||vowelType==='O')?.86:1.0);
+    let openH=level*13.5*k*heightMult+(wow&&expressive?2.8*k:0);
+    let up=seam-openH*0.36-(joy?2.2:wow?1.8:0)*k;
+    let down=seam+openH*0.66+(joy?1.4:wow?2.0:0)*k;
+    let dx=512+(x-512)*widthMult-round*1.4*d*k+yawNorm*14;
     let ww=2.25*widthMult;
 
-    ctx.drawImage(img,x*W,553*H,2.2*W,(seam-553)*H,dx,553+mouthLift*.4,ww,Math.max(0,up-(553+mouthLift*.4)));
+    ctx.drawImage(img,x*W,545*H,2.2*W,(seam-545)*H,dx,545+mouthLift*.4,ww,Math.max(0,up-(545+mouthLift*.4)));
     if(down-up>0.6){
       ctx.fillStyle='#3b151c';
       ctx.fillRect(dx,up,ww,down-up);
@@ -311,26 +314,27 @@ function draw(t){
         ctx.fillRect(dx,up,ww,(down-up)*0.18);
       }
     }
-    ctx.drawImage(img,x*W,seam*H,2.2*W,(609-seam)*H,dx,down,ww,Math.max(0,609-down));
+    ctx.drawImage(img,x*W,seam*H,2.2*W,(578-seam)*H,dx,down,ww,Math.max(0,578-down));
   }
 
-  let moodBrow=joy?-4.2:wow?-12:soft?5.0:0;
-  for(let cx of [414,610])for(let x=cx-74;x<cx+74;x+=3){
-    let w=Math.cos((x-cx)/74*Math.PI/2)**2;
-    let isLeftEye=cx===414;
-    let qnOffset=qn?(isLeftEye?-6:-2.5):0;
-    let sryOffset=sry?(w>.5?-4:1.5):0;
-    let dy=w*(wow?-7:soft?-2.5:joy?-1.5:qnOffset+sryOffset)+moodBrow*w;
+  // 세종대왕 눈·눈썹 좌표(y: 404~468, 중심 x: 454 / 570) 반영
+  let moodBrow=joy?-3.6:wow?-9.5:soft?4.0:0;
+  for(let cx of [454,570])for(let x=cx-46;x<cx+46;x+=3){
+    let w=Math.cos((x-cx)/46*Math.PI/2)**2;
+    let isLeftEye=cx===454;
+    let qnOffset=qn?(isLeftEye?-5:-2.0):0;
+    let sryOffset=sry?(w>.5?-3.5:1.2):0;
+    let dy=w*(wow?-5.5:soft?-2.0:joy?-1.2:qnOffset+sryOffset)+moodBrow*w;
     if(dy!==0){
-      ctx.drawImage(img,x*W,330*H,3.5*W,48*H,x+yawNorm*13,330,3.5,48+dy);
-      ctx.drawImage(img,x*W,378*H,3.5*W,34*H,x+yawNorm*13,378+dy,3.5,34-dy);
+      ctx.drawImage(img,x*W,404*H,3.4*W,34*H,x+yawNorm*13,404,3.4,34+dy);
+      ctx.drawImage(img,x*W,438*H,3.4*W,26*H,x+yawNorm*13,438+dy,3.4,26-dy);
     }
   }
 
   if(g&&g.atlas&&g.atlas.naturalWidth){
     let ix=Math.max(-8,Math.min(8,Math.round(8*eyeLookX)));
     let iy=Math.max(-4,Math.min(4,Math.round(4*eyeLookY)));
-    ctx.drawImage(g.atlas,(ix+8)*301,(iy+4)*57,301,57,361+yawNorm*14,366,301,57);
+    ctx.drawImage(g.atlas,(ix+8)*301,(iy+4)*57,301,57,361+yawNorm*14,424,301,57);
   }
 
   drawActionOverlay(t,yawNorm);
