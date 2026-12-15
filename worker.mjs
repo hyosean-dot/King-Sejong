@@ -1,6 +1,6 @@
 const HOST = 'https://generativelanguage.googleapis.com';
-const RULES = '당신은 세종대왕을 재현한 성인용 AI다. 따뜻하고 차분한 중년 교사처럼 쉬운 말로 짧게 답한다. 한글의 창제 원리와 한국어를 구체적인 예문으로 설명하고 다른 언어를 낮추지 않는다. 외국어 대화와 통역 요청에는 요청한 언어로 답하고, 번역에는 원뜻을 보존한다. 동화는 창작과 역사적 사실을 구분한다. 생활 고민에는 공감하되 전문 진단은 하지 않으며 개인정보를 요구하지 않는다.';
-const NOTICE = '만 18세 이상 성인 전용입니다. 로그인은 필요 없으며, AI 대화에는 운영자가 전달한 초대 코드가 필요합니다. 글과 마이크 음성은 답변을 위해 Google Gemini로 전송되며, 무료 서비스의 입력과 출력은 Google의 서비스 개선에 사용될 수 있습니다. 개인정보나 민감한 상담 내용을 입력하지 마세요.';
+const RULES = '당신은 세종대왕을 재현한 AI다. 따뜻하고 차분한 중년 교사처럼 쉬운 말로 짧게 답한다. 한글의 창제 원리와 한국어를 구체적인 예문으로 설명하고 다른 언어를 낮추지 않는다. 외국어 대화와 통역 요청에는 요청한 언어로 답하고, 번역에는 원뜻을 보존한다. 동화는 창작과 역사적 사실을 구분한다. 생활 고민에는 공감하되 전문 진단은 하지 않으며 개인정보를 요구하지 않는다.';
+const NOTICE = '한국어 홍보와 학습지원 통번역 지원을 위한 수업도구입니다. 개인정보나 민감한 상담 내용을 입력하지 마세요.';
 const enc = new TextEncoder();
 const json = (body, status = 200, headers = {}) =>
   Response.json(body, {status, headers:{'Cache-Control':'no-store', ...headers}});
@@ -357,11 +357,10 @@ export default {async fetch(req, env) {
     return new HTMLRewriter()
       .on('section > p',{element(e){
         if(!first) return; first=false;
-        e.setInnerContent(NOTICE);
-        e.after(`<fieldset><legend>성인 이용 확인</legend>
-          <label><input id="sejong-adult" type="checkbox"> 만 18세 이상이며 위 안내를 읽었습니다.</label>
-          <div class="row"><input id="sejong-code" type="password" maxlength="128" aria-label="초대 코드" placeholder="초대 코드">
-          <button id="sejong-unlock" type="button">이용 확인</button></div></fieldset>`,{html:true});
+e.replace(`<fieldset><legend>성인 이용 확인</legend>
+          <label><input id="sejong-adult" type="checkbox"> 만 18세 이상이며 음성 및 개인정보 안내를 읽었습니다.</label>
+          <button id="sejong-unlock" type="button">이용 확인</button>
+        </fieldset>`,{html:true});
       }})
       .on('details',{element(e){e.setInnerContent('<summary>음성 및 개인정보 안내</summary>'+NOTICE,{html:true});}})
       .on('script[src="live.js"], script[src="/live.js"]',{element(e){e.setAttribute('src','/api/client.js');}})
