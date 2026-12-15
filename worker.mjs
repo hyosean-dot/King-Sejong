@@ -9,7 +9,7 @@ const cookie = (value, age) =>
   `__Host-sejong-adult=${value}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=${age}`;
 const b64 = bytes => btoa(String.fromCharCode(...bytes));
 const key = env => crypto.subtle.importKey(
-  'raw', enc.encode(env.ADULT_ACCESS_CODE), {name:'HMAC',hash:'SHA-256'}, false, ['sign','verify']
+  'raw', enc.encode('sejong-age-confirmation:' + env.GEMINI_API_KEY), {name:'HMAC',hash:'SHA-256'}, false, ['sign','verify']
 );
 
 async function allowed(req, env, url) {
@@ -153,13 +153,13 @@ function capture() {
 
 function client() {
   let call=null, access=false, attempt=0;
-  const checkbox=$('sejong-adult'), password=$('sejong-code'), live=$('live');
+  const checkbox=$('sejong-adult'), live=$('live');
   const api=body=>fetch('/api/access',body===undefined?{cache:'no-store'}:{
     method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)
   });
   const gate=()=>{
     if (access && checkbox.checked) return true;
-    sayStatus('만 18세 이상 확인란에 체크하고 초대 코드를 입력해 주세요.');
+    sayStatus('이용 확인을 눌러 주세요.');
     return false;
   };
   function silence(s) {
@@ -186,16 +186,13 @@ function client() {
     if(!checkbox.checked) return gate();
     const id=++attempt;
     try {
-      const r=await api({adult:true,code:password.value.trim()}), j=await r.json();
+      const r=await api({adult:true}), j=await r.json();
       if(id!==attempt || !checkbox.checked) return;
       if(!r.ok) throw Error(j.error);
-      access=true; password.value='';
+      access=true;
       sayStatus('확인했습니다. 실시간 음성 대화나 글 질문을 시작하세요.');
     } catch(e) { if(id===attempt) sayStatus(e.message || '이용 확인에 실패했습니다.'); }
   };
-  password.addEventListener('keydown',e=>{
-    if(e.key==='Enter' && !e.isComposing) $('sejong-unlock').click();
-  });
   checkbox.onchange=()=>{
     if(checkbox.checked) return;
     attempt++; access=false;
@@ -284,7 +281,7 @@ function client() {
       if(e.code===1013) return stop(note || 'Gemini 무료 사용 한도에 도달했습니다.');
       if(readyAt && Date.now()-readyAt>15000) s.retries=0;
       if(!readyAt && handle) s.handle='';
-      if(++s.retries>4) return stop(note || '음성을 다시 연결하지 못했습니다. 초대 코드나 Gemini 키를 확인해 주세요.');
+      if(++s.retries>4) return stop(note || '음성을 다시 연결하지 못했습니다. Gemini 키를 확인해 주세요.');
       s.reconnecting=true;
       sayStatus('다시 연결하고 있습니다. 연결된 뒤 말씀해 주세요.');
       s.retry=setTimeout(()=>connect(s),Math.min(8000,750*2**(s.retries-1)));
@@ -370,8 +367,8 @@ e.replace(`<fieldset><legend>성인 이용 확인</legend>
   if(req.method==='GET'&&p==='/api/client.js') return javascript(client);
   if(req.method==='GET'&&p==='/api/capture.js') return javascript(capture);
   if(!['/api/access','/api/live','/api/chat'].includes(p)) return fail('없는 주소입니다.',404);
-  if(!env.GEMINI_API_KEY || (env.ADULT_ACCESS_CODE?.length||0)<24)
-    return fail('운영자가 Cloudflare에 Gemini 키와 초대 코드를 등록해야 합니다.',503);
+if(!env.GEMINI_API_KEY)
+    return fail('운영자가 Cloudflare에 Gemini 키를 등록해야 합니다.',503);
   try {
     if(p==='/api/access'&&req.method==='GET') return json({allowed:await allowed(req,env,url)});
     if(req.headers.get('Origin')!==url.origin) return fail('이 앱에서만 요청할 수 있습니다.',403);
@@ -382,11 +379,8 @@ e.replace(`<fieldset><legend>성인 이용 확인</legend>
       const data=await read(req,2048);
       if(data?.adult===false) return json({allowed:false},200,{'Set-Cookie':cookie('',0)});
       if(!(await env.LIMIT.limit({key:p+':'+ip})).success) return fail('잠시 뒤 다시 시도해 주세요.',429);
-      if(data?.adult!==true || typeof data.code!=='string' || data.code.length>128)
-        return fail('성인 확인란과 초대 코드를 확인해 주세요.',400);
-      const [a,b]=await Promise.all([data.code,env.ADULT_ACCESS_CODE]
-        .map(x=>crypto.subtle.digest('SHA-256',enc.encode(x))));
-      if(!crypto.subtle.timingSafeEqual(a,b)) return fail('초대 코드가 맞지 않습니다.',403);
+if(data?.adult!==true)
+        return fail('만 18세 이상 확인란에 체크해 주세요.',400);
       const until=Date.now()+86400000;
       const sig=new Uint8Array(await crypto.subtle.sign('HMAC',await key(env),enc.encode(url.host+'|'+until)));
       return json({allowed:true},200,{'Set-Cookie':cookie(until+'.'+
