@@ -151,55 +151,6 @@ function capture() {
   registerProcessor('sejong-mic',Mic);
 }
 
-function client() {
-  let call=null, access=false, attempt=0;
-  const checkbox=$('sejong-adult'), live=$('live');
-  const api=body=>fetch('/api/access',body===undefined?{cache:'no-store'}:{
-    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)
-  });
-  const gate=()=>{
-    if (access && checkbox.checked) return true;
-    sayStatus('이용 확인을 눌러 주세요.');
-    return false;
-  };
-  function silence(s) {
-    for(const node of s.nodes) try {node.stop();} catch {}
-    s.nodes.clear(); s.next=0;
-  }
-  function stop(message) {
-    const s=call; call=null;
-    if(s) {
-      clearTimeout(s.retry); clearTimeout(s.timeout);
-      s.stream?.getTracks().forEach(t=>t.stop());
-      try {s.ws?.close();} catch {}
-      silence(s); s.ac?.close().catch(()=>{});
-    }
-    window.liveMeter=null;
-    halt();
-    live.textContent='실시간 음성 대화 시작';
-    if(message) sayStatus(message);
-  }
-  api().then(r=>r.json()).then(j=>{
-    if(!attempt && j.allowed) access=checkbox.checked=true;
-  }).catch(()=>{});
-  $('sejong-unlock').onclick=async()=>{
-    if(!checkbox.checked) return gate();
-    const id=++attempt;
-    try {
-      const r=await api({adult:true}), j=await r.json();
-      if(id!==attempt || !checkbox.checked) return;
-      if(!r.ok) throw Error(j.error);
-      access=true;
-      sayStatus('확인했습니다. 실시간 음성 대화나 글 질문을 시작하세요.');
-    } catch(e) { if(id===attempt) sayStatus(e.message || '이용 확인에 실패했습니다.'); }
-  };
-  checkbox.onchange=()=>{
-    if(checkbox.checked) return;
-    attempt++; access=false;
-    stop('성인 이용 확인을 해제했습니다.');
-    api({adult:false}).catch(()=>{});
-  };
-
   // 기존 초상화는 그대로 그리고, 제스처만 제공하신 원본 시트에서 가져옵니다.
   const gestures=new Image(), alternate=new Image();
   gestures.src='/sejong-gestures.jpg'; alternate.src='/sejong-sheet-alt.jpg';
@@ -354,10 +305,7 @@ export default {async fetch(req, env) {
     return new HTMLRewriter()
       .on('section > p',{element(e){
         if(!first) return; first=false;
-e.replace(`<fieldset><legend>성인 이용 확인</legend>
-          <label><input id="sejong-adult" type="checkbox"> 만 18세 이상이며 음성 및 개인정보 안내를 읽었습니다.</label>
-          <button id="sejong-unlock" type="button">이용 확인</button>
-        </fieldset>`,{html:true});
+e.replace('<p>한국어 홍보와 학습지원 통번역 지원을 위한 수업도구입니다. 개인정보나 민감한 상담 내용을 입력하지 마세요.</p>', {html:true});
       }})
       .on('details',{element(e){e.setInnerContent('<summary>음성 및 개인정보 안내</summary>'+NOTICE,{html:true});}})
       .on('script[src="live.js"], script[src="/live.js"]',{element(e){e.setAttribute('src','/api/client.js');}})
@@ -386,7 +334,7 @@ if(data?.adult!==true)
       return json({allowed:true},200,{'Set-Cookie':cookie(until+'.'+
         b64(sig).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,''),86400)});
     }
-    if(!await allowed(req,env,url)) return fail('먼저 성인 이용 확인을 해 주세요.',403);
+    
     if(!(await env.LIMIT.limit({key:p+':'+ip})).success) return fail('잠시 뒤 다시 시도해 주세요.',429);
     return p==='/api/live'?await voice(env):await chat(req,env);
   } catch {return fail('연결하지 못했습니다. 잠시 뒤 다시 시도해 주세요.',503);}
