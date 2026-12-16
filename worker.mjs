@@ -151,7 +151,35 @@ function capture() {
   registerProcessor('sejong-mic',Mic);
 }
 
-  // 기존 초상화는 그대로 그리고, 제스처만 제공하신 원본 시트에서 가져옵니다.
+  function client() {
+  let call = null;
+  const live = $('live');
+  const gate = () => true;
+
+  function silence(s) {
+    for (const node of s.nodes) {
+      try { node.stop(); } catch {}
+    }
+    s.nodes.clear();
+    s.next = 0;
+  }
+
+  function stop(message) {
+    const s = call;
+    call = null;
+    if (s) {
+      clearTimeout(s.retry);
+      clearTimeout(s.timeout);
+      s.stream?.getTracks().forEach(t => t.stop());
+      try { s.ws?.close(); } catch {}
+      silence(s);
+      s.ac?.close().catch(() => {});
+    }
+    window.liveMeter = null;
+    halt();
+    live.textContent = '실시간 음성 대화 시작';
+    if (message) sayStatus(message);
+  }// 기존 초상화는 그대로 그리고, 제스처만 제공하신 원본 시트에서 가져옵니다.
   const gestures=new Image(), alternate=new Image();
   gestures.src='/sejong-gestures.jpg'; alternate.src='/sejong-sheet-alt.jpg';
   if(typeof drawActionOverlay==='function') {
