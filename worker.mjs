@@ -57,73 +57,120 @@ async function chat(req, env) {
 }
 
 async function voice(env) {
-  const url = new URL(HOST+'/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent');
-  url.searchParams.set('key',env.GEMINI_API_KEY);
-  const r = await fetch(url,{headers:{Upgrade:'websocket'},redirect:'error',signal:AbortSignal.timeout(10000)});
-  if (r.status===429) return fail('Gemini 무료 사용 한도에 도달했습니다.',429);
-  const upstream = r.webSocket;
-  if (r.status!==101 || !upstream) return fail('Gemini 음성 모델 또는 API 키를 확인해 주세요.',502);
   const [browser, peer] = Object.values(new WebSocketPair());
-  upstream.accept(); peer.accept();
-  let ended=false, started=false, ready=false, count=0, since=Date.now();
-  const timer=setTimeout(()=>end(1011,'음성 연결 준비 시간이 초과되었습니다.'),15000);
-  function end(code=1000, message='') {
+  peer.binaryType = 'arraybuffer';
+  peer.accept();
+
+  let google, started = false, ready = false, ended = false;
+  let frames = 0, windowStart = Date.now();
+  const init = setTimeout(() => finish(1011, '음성 연결 준비 시간이 초과되었습니다.'), 16000);
+
+  function finish(code = 1000, message = '') {
     if (ended) return;
-    ended=true; clearTimeout(timer);
-    if (message) try { peer.send(JSON.stringify({appError:message})); } catch {}
+    ended = true;
+    clearTimeout(init);
+    if (message) {
+      try { peer.send(JSON.stringify({appError: message})); } catch {}
+    }
     try { peer.close(code); } catch {}
-    try { upstream.close(1000); } catch {}
+    try { google?.close(1000); } catch {}
   }
-  peer.addEventListener('message',({data})=>{
+
+  async function open(handle) {
+    const url = new URL(HOST + '/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent');
+    url.searchParams.set('key', env.GEMINI_API_KEY);
+    const ctl = new AbortController();
+    const timeout = setTimeout(() => ctl.abort(), 9500);
+
+    let res;
+    try {
+      res = await fetch(url, {
+        headers: {Upgrade: 'websocket'},
+        redirect: 'error',
+        signal: ctl.signal
+      });
+    } catch {
+      return finish(1011, 'Cloudflare에서 Google 음성 서버에 연결하지 못했습니다.');
+    } finally {
+      clearTimeout(timeout);
+    }
+
+    if (ended) {
+      try { res.webSocket?.accept(); res.webSocket?.close(1000); } catch {}
+      return;
+    }
+    if (res.status === 429) return finish(1013, 'Gemini 무료 사용 한도에 도달했습니다.');
+    if (res.status === 401 || res.status === 403)
+      return finish(1008, 'Google이 음성 연결을 거절했습니다. AI Studio 키와 프로젝트 권한을 확인하세요.');
+    if (res.status !== 101 || !res.webSocket)
+      return finish(1011, `Google 음성 연결에 실패했습니다. (HTTP ${res.status})`);
+
+    google = res.webSocket;
+    google.binaryType = 'arraybuffer';
+
+    google.addEventListener('message', ({data}) => {
+      if (ended) return;
+      try {
+        const text = typeof data === 'string' ? data : new TextDecoder().decode(data);
+        const msg = JSON.parse(text);
+        if (msg.error) {
+          const quota = Number(msg.error.code) === 429 || msg.error.status === 'RESOURCE_EXHAUSTED';
+          return finish(quota ? 1013 : 1011, quota
+            ? 'Gemini 무료 사용 한도에 도달했습니다.'
+            : 'Gemini가 음성 설정을 거절했습니다. AI Studio에서 Live 모델 사용 권한을 확인하세요.');
+        }
+        if (msg.setupComplete) { ready = true; clearTimeout(init); }
+        peer.send(text);
+      } catch { finish(1011, 'Google 음성 응답을 읽지 못했습니다.'); }
+    });
+
+    google.addEventListener('close', e => {
+      if (e.code === 1013 || /quota|resource.exhausted|rate.limit/i.test(e.reason || ''))
+        return finish(1013, 'Gemini 무료 사용 한도에 도달했습니다.');
+      finish(1012, ready ? '' : `Google이 음성 연결을 닫았습니다. (코드 ${e.code})`);
+    });
+    google.addEventListener('error', () =>
+      finish(1011, ready ? '' : 'Google 음성 연결 준비 중 오류가 발생했습니다.'));
+
+    google.accept();
+    google.send(JSON.stringify({setup: {
+      model: 'models/gemini-4-live',
+      generationConfig: {
+        responseModalities: ['AUDIO'],
+        speechConfig: {voiceConfig: {prebuiltVoiceConfig: {voiceName: 'Fenrir'}}}
+      },
+      systemInstruction: {parts: [{text: RULES}]},
+      outputAudioTranscription: {},
+      contextWindowCompression: {slidingWindow: {}},
+      sessionResumption: handle ? {handle} : {}
+    }}));
+  }
+
+  peer.addEventListener('message', async ({data}) => {
     if (ended) return;
     try {
       if (!started) {
-        if (typeof data!=='string' || data.length>8192) return end(1008);
-        const j=JSON.parse(data);
-        if (typeof j?.handle!=='string' || j.handle.length>6000) return end(1008);
-        started=true;
-        upstream.send(JSON.stringify({setup:{
-          model:'models/gemini-4-live',
-          generationConfig:{responseModalities:['AUDIO'],
-            speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:'Fenrir'}}}},
-          systemInstruction:{parts:[{text:RULES}]},
-          outputAudioTranscription:{},
-          contextWindowCompression:{slidingWindow:{}},
-          sessionResumption:j.handle ? {handle:j.handle} : {}
-        }}));
-      } else if (ready) {
-        if (!(data instanceof ArrayBuffer) || data.byteLength!==1280) return end(1008);
-        if (Date.now()-since>=1000) { since=Date.now(); count=0; }
-        if (++count>60) return end(1008,'마이크 데이터가 너무 빠르게 도착했습니다.');
-        upstream.send(JSON.stringify({realtimeInput:{audio:{
-          mimeType:'audio/pcm;rate=16000',data:b64(new Uint8Array(data))
-        }}}));
+        if (typeof data !== 'string' || data.length > 8192) return finish(1008);
+        const {handle} = JSON.parse(data);
+        if (typeof handle !== 'string' || handle.length > 6000) return finish(1008);
+        started = true;
+        return await open(handle);
       }
-    } catch { end(1011); }
+      if (!ready) return;
+      if (!(data instanceof ArrayBuffer) || data.byteLength !== 1280) return finish(1008);
+      if (Date.now() - windowStart >= 2000) { windowStart = Date.now(); frames = 0; }
+      if (++frames > 140) return finish(1008, '마이크 데이터가 너무 빠르게 도착했습니다.');
+      google.send(JSON.stringify({realtimeInput: {audio: {
+        mimeType: 'audio/pcm;rate=16000',
+        data: b64(new Uint8Array(data))
+      }}}));
+    } catch { finish(1011, '음성 연결을 처리하지 못했습니다.'); }
   });
-  upstream.addEventListener('message',({data})=>{
-    if (ended) return;
-    try {
-      const text=typeof data==='string'?data:new TextDecoder().decode(data);
-      const j=JSON.parse(text);
-      if (j.error) {
-        const quota=j.error.code===429 || j.error.status==='RESOURCE_EXHAUSTED';
-        return end(quota?1013:1011,quota?'Gemini 무료 한도에 도달했습니다.':'Gemini 음성 요청을 처리하지 못했습니다.');
-      }
-      if (j.setupComplete) { ready=true; clearTimeout(timer); }
-      peer.send(text);
-    } catch { end(1011); }
-  });
-  upstream.addEventListener('close',e=>{
-    const quota=e.code===1013 || /quota|resource.exhausted|rate.limit/i.test(e.reason || '');
-    end(quota?1013:1012,quota?'Gemini 무료 한도에 도달했습니다.':'');
-  });
-  upstream.addEventListener('error',()=>end(1011));
-  peer.addEventListener('close',()=>end());
-  peer.addEventListener('error',()=>end(1011));
-  return new Response(null,{status:101,webSocket:browser});
-}
 
+  peer.addEventListener('close', () => finish());
+  peer.addEventListener('error', () => finish(1011));
+  return new Response(null, {status: 101, webSocket: browser});
+}
 function capture() {
   class Mic extends AudioWorkletProcessor {
     step=sampleRate/16000; left=this.step; sum=0;
@@ -258,6 +305,7 @@ function capture() {
       if(!current()) return;
       clearTimeout(s.timeout); s.ready=false;
       if(e.code===1013) return stop(note || 'Gemini 무료 사용 한도에 도달했습니다.');
+      if (!readyAt && !handle && note) return stop(note);
       if(readyAt && Date.now()-readyAt>15000) s.retries=0;
       if(!readyAt && handle) s.handle='';
       if(++s.retries>4) return stop(note || '음성을 다시 연결하지 못했습니다. Gemini 키를 확인해 주세요.');
