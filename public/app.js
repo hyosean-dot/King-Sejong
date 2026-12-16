@@ -351,36 +351,58 @@ function draw(t){
     ctx.drawImage(g.atlas,(ix+8)*301,(iy+4)*57,301,57,361+yawNorm*14,424,301,57);
   }
 
-  if (action === '손 흔들기' && motion > 0) {
+if (action === '손 흔들기' && motion > 0) {
     if (!draw.waveArt) {
       draw.waveArt = new Image();
       draw.waveArt.src = '/sejong-gestures.jpg';
     }
 
-    const art = draw.waveArt;
-    if (art.naturalWidth) {
-      const lift = Math.min(1, motionAge / .45, Math.max(0, (actionUntil - t) / 500));
-      const swing = Math.sin(motionAge * 15) * .17 * lift;
+    if (draw.waveArt.naturalWidth && !draw.waveLayer) {
+      // 원본 제스처 시트에서 손과 소매만 분리합니다.
+      const layer = document.createElement('canvas');
+      layer.width = 1077;
+      layer.height = 976;
+      const arm = layer.getContext('2d');
+
+      arm.drawImage(draw.waveArt, 0, 0, 1077, 976);
+      arm.globalCompositeOperation = 'destination-in';
+
+      const fade = arm.createLinearGradient(0, 868, 0, 927);
+      fade.addColorStop(0, '#fff');
+      fade.addColorStop(1, 'transparent');
+      arm.fillStyle = fade;
+      arm.beginPath();
+
+      const outline = [
+        [379, 764], [381, 746], [389, 739], [397, 750],
+        [399, 727], [406, 725], [411, 740], [413, 718],
+        [420, 717], [424, 742], [426, 719], [434, 723],
+        [436, 748], [438, 732], [445, 736], [446, 770],
+        [454, 762], [462, 764], [459, 775], [444, 802],
+        [447, 834], [436, 880], [421, 922], [383, 924],
+        [373, 880], [375, 834], [387, 806], [387, 793],
+        [381, 780]
+      ];
+
+      arm.moveTo(...outline[0]);
+      for (const point of outline.slice(1)) arm.lineTo(...point);
+      arm.closePath();
+      arm.fill();
+      draw.waveLayer = layer;
+    }
+
+    if (draw.waveLayer) {
+      const smooth = x => { x = clip(x, 0, 1); return x * x * (3 - 2 * x); };
+      const up = smooth(motionAge / .65)
+        * smooth((Math.min(actionUntil, draw.motionStart + 2050) - t) / 580);
+      const sway = Math.sin(Math.max(0, motionAge - .55) * 13)
+        * .11 * smooth((motionAge - .45) / .35) * up;
 
       ctx.save();
-      ctx.globalAlpha = Math.min(1, lift * 2);
-      ctx.translate(316, 847 + (1 - lift) * 195);
-      ctx.rotate(swing);
-      ctx.scale(1.28, 1.28);
-      ctx.translate(-414, -830);
-
-      // 원본 시트에서 손과 소매 윤곽만 남깁니다.
-      ctx.beginPath();
-      ctx.moveTo(392, 720);
-      for (const [x, y] of [
-        [410, 709], [431, 710], [445, 729], [451, 752],
-        [465, 757], [465, 777], [447, 809], [451, 842],
-        [434, 901], [397, 921], [369, 880], [374, 832],
-        [385, 803], [376, 769], [377, 745]
-      ]) ctx.lineTo(x, y);
-      ctx.closePath();
-      ctx.clip();
-      ctx.drawImage(art, 0, 0, 1077, 976);
+      ctx.translate(240 + yawNorm * 10, 1010 + (1 - up) * 380);
+      ctx.rotate(-.50 * (1 - up) + sway);
+      ctx.scale(2.15, 2.15);
+      ctx.drawImage(draw.waveLayer, -410, -911);
       ctx.restore();
     }
   }
