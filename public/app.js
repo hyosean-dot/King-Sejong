@@ -233,9 +233,23 @@ function draw(t){
   let microNod=expressive?(Math.sin(t/500)*.014+a*.014):0;
   let moodTilt=hasTarget?0:(joy?Math.sin(t/520)*.014:wow?-.014:soft?.01:qn?Math.cos(t/640)*.016:0);
   let moodNod=joy?-0.015:wow?-0.026:soft?.022:qn?-0.012:sry?.028:0;
-  let actionYawOffset=(action==='주변 두리번'?Math.sin(t/340)*18:(action==='손 흔들기'?Math.sin(t/280)*8:0));
-  let actionZoom=action==='앞으로 다가오며 확대'?0.055:(action==='뒤로 물러서며 방어'?-0.045:(action==='화면 아래로 숨기'?-0.02:0));
-  let actionDropY=action==='화면 아래로 숨기'?65:0;
+  if (draw.lastAction !== action) {
+    draw.lastAction = action;
+    draw.motionStart = t;
+  }
+
+  const motionAge = (t - draw.motionStart) / 1000;
+  const motionFade = clip((actionUntil - t) / 450, 0, 1);
+  const motion = matchMedia('(prefers-reduced-motion: reduce)').matches
+    ? 0 : Math.min(1, motionAge * 4) * motionFade;
+  const explaining = action === '고개 끄덕임' || action === '팔짱을 끼고 관찰';
+
+  let actionYawOffset = action === '주변 두리번'
+    ? Math.sin(motionAge * 5) * 18 * motion : 0;
+  let actionZoom = (action === '앞으로 다가오며 확대' ? .085
+    : action === '뒤로 물러서며 방어' ? -.045 : 0) * motion;
+  let actionDropY = (action === '화면 아래로 숨기' ? 72
+    : explaining ? 16 * (1 - Math.cos(motionAge * 8)) / 2 : 0) * motion;
 
   let targetTurnX=hasTarget?(lookX*56 + (g?g.head*18:0) + actionYawOffset):(lookX*28 + actionYawOffset);
   headYaw+=(targetTurnX-headYaw)*.065;
@@ -337,7 +351,39 @@ function draw(t){
     ctx.drawImage(g.atlas,(ix+8)*301,(iy+4)*57,301,57,361+yawNorm*14,424,301,57);
   }
 
-  drawActionOverlay(t,yawNorm);
+  if (action === '손 흔들기' && motion > 0) {
+    if (!draw.waveArt) {
+      draw.waveArt = new Image();
+      draw.waveArt.src = '/sejong-gestures.jpg';
+    }
+
+    const art = draw.waveArt;
+    if (art.naturalWidth) {
+      const lift = Math.min(1, motionAge / .45, Math.max(0, (actionUntil - t) / 500));
+      const swing = Math.sin(motionAge * 15) * .17 * lift;
+
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, lift * 2);
+      ctx.translate(316, 847 + (1 - lift) * 195);
+      ctx.rotate(swing);
+      ctx.scale(1.28, 1.28);
+      ctx.translate(-414, -830);
+
+      // 원본 시트에서 손과 소매 윤곽만 남깁니다.
+      ctx.beginPath();
+      ctx.moveTo(392, 720);
+      for (const [x, y] of [
+        [410, 709], [431, 710], [445, 729], [451, 752],
+        [465, 757], [465, 777], [447, 809], [451, 842],
+        [434, 901], [397, 921], [369, 880], [374, 832],
+        [385, 803], [376, 769], [377, 745]
+      ]) ctx.lineTo(x, y);
+      ctx.closePath();
+      ctx.clip();
+      ctx.drawImage(art, 0, 0, 1077, 976);
+      ctx.restore();
+    }
+  }
 }
 
 function endRec(){clearTimeout(restart);clearTimeout(commit);if(rec){let r=rec;rec=null;r.onresult=r.onend=r.onerror=null;try{r.abort()}catch{}}}
