@@ -82,18 +82,28 @@ async function voice(env) {
     const ctl = new AbortController();
     const timeout = setTimeout(() => ctl.abort(), 9500);
 
-    let res;
-    try {
-      res = await fetch(url, {
-        headers: {Upgrade: 'websocket'},
-        redirect: 'error',
-        signal: ctl.signal
-      });
-    } catch {
-      return finish(1011, 'Cloudflare에서 Google 음성 서버에 연결하지 못했습니다.');
-    } finally {
-      clearTimeout(timeout);
-    }
+let res;
+       try {
+         res = await fetch(url.href, {
+           headers: { Upgrade: 'websocket' },
+           redirect: 'manual',
+           signal: ctl.signal
+         });
+       } catch (error) {
+         if (ctl.signal.aborted) {
+           return finish(1011, 'Google 음성 서버의 첫 응답이 9.5초 안에 오지 않았습니다.');
+         }
+
+         const status = String(error?.message || '').match(
+           /(?:status(?: code)?\s*[:=]?\s*|HTTP\s+)([345]\d{2})\b/i
+         )?.[1];
+
+         return finish(1011, status
+           ? `Google 음성 연결이 거절됐습니다. (HTTP ${status})`
+           : '실시간 음성 연결을 열지 못했습니다. Google 응답 코드 없음.');
+       } finally {
+         clearTimeout(timeout);
+       }
 
     if (ended) {
       try { res.webSocket?.accept(); res.webSocket?.close(1000); } catch {}
