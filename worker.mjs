@@ -319,7 +319,7 @@ function capture() {
 }
 
 function javascript(fn) {
-  return new Response('('+fn.toString()+')();',{
+return new Response('const __name = (fn) => fn;\n(' + fn.toString() + ')();', {
     headers:{'Content-Type':'text/javascript; charset=utf-8','Cache-Control':'no-store'}
   });
 }
